@@ -1,8 +1,12 @@
 // Service Worker - Trọ Manager (Nhà trọ Trung Hiếu)
-const CACHE_NAME = 'tro-manager-cache-v1';
+const CACHE_NAME = 'tro-manager-cache-v5';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './css/upgrade.css',
+  './js/supabase-sync.js',
+  './js/calendar.js',
+  './js/smart-ui.js',
   './manifest.json',
   './favicon.ico',
   './icon-16.png',
@@ -41,6 +45,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Thêm header cô lập (COOP/COEP) cho trang để trình duyệt cho phép chạy đa luồng:
+// nhận giọng PhoWhisper trên máy nhanh gấp khoảng 2 lần. 'credentialless' vẫn cho tải thư viện từ cdnjs/jsdelivr.
+function withIsolation(res) {
+  if (!res || res.status === 0 || res.type === 'opaque') return res;
+  const headers = new Headers(res.headers);
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: headers });
+}
+
 // Chiến lược: Network First cho tài liệu HTML (luôn ưu tiên bản mới nhất khi có mạng),
 // Cache First cho các tài nguyên tĩnh khác (icon, manifest, thư viện ngoài...)
 self.addEventListener('fetch', (event) => {
@@ -49,6 +63,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // bỏ qua request bên ngoài (cdnjs, Google Sheets API...)
+  if (url.pathname.endsWith('.gs') || url.pathname.endsWith('.sql')) return; // mã Apps Script & SQL luôn lấy bản mới
 
   if (req.mode === 'navigate' || req.destination === 'document') {
     event.respondWith(
@@ -56,9 +71,9 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           const resClone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, resClone));
-          return res;
+          return withIsolation(res);
         })
-        .catch(() => caches.match(req).then((res) => res || caches.match('./index.html')))
+        .catch(() => caches.match(req).then((res) => res || caches.match('./index.html')).then(withIsolation))
     );
     return;
   }
